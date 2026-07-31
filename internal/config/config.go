@@ -1,5 +1,34 @@
 package config
 
+import (
+	"errors"
+	"os"
+
+	"github.com/pelletier/go-toml/v2"
+)
+
+// ErrConfigNotFound is returned when the config file does not exist.
+var ErrConfigNotFound = errors.New("config file not found")
+
+// Load reads a TOML config file at the given path and returns a populated Config.
+// If the file does not exist, it returns ErrConfigNotFound.
+func Load(path string) (*Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, ErrConfigNotFound
+			}
+		return nil, err
+	}
+
+	var cfg Config
+	if err := toml.Unmarshal(data, &cfg); err != nil {
+		return nil, err
+	}
+
+	return &cfg, nil
+}
+
 // Config holds the full TOML configuration for the application.
 type Config struct {
 	Bungie   BungieConfig   `toml:"bungie"`
