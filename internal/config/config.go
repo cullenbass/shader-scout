@@ -2,7 +2,9 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -96,4 +98,38 @@ type DestinyConfig struct {
 // VendorsConfig holds the list of vendor hashes to monitor.
 type VendorsConfig struct {
 	Hashes []uint `toml:"hashes"`
+}
+
+// Validate checks that all required configuration fields are present.
+// Returns a single error listing ALL missing fields, not just the first one.
+func (c *Config) Validate() error {
+	var missing []string
+
+	if c.Bungie.APIKey == "" {
+		missing = append(missing, "bungie.api_key")
+	}
+	if c.Bungie.ClientID == 0 {
+		missing = append(missing, "bungie.client_id")
+	}
+	if c.Bungie.ClientSecret == "" {
+		missing = append(missing, "bungie.client_secret")
+	}
+	if c.Discord.Token == "" {
+		missing = append(missing, "discord.token")
+	}
+	if c.Discord.ChannelID == "" {
+		missing = append(missing, "discord.channel_id")
+	}
+	if c.Destiny.GlobalName == "" {
+		missing = append(missing, "destiny.global_name")
+	}
+	if len(c.Vendors.Hashes) == 0 {
+		missing = append(missing, "vendors.hashes")
+	}
+
+	if len(missing) == 0 {
+		return nil
+	}
+
+	return fmt.Errorf("missing required config fields: %s", strings.Join(missing, ", "))
 }
