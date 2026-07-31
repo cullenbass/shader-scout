@@ -29,6 +29,17 @@ func Load(path string) (*Config, error) {
 	return &cfg, nil
 }
 
+// Save writes the Config struct back to a TOML file at the given path.
+// The file is written with mode 0600 since the config contains secrets.
+func Save(path string, cfg *Config) error {
+	data, err := toml.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+
+	return os.WriteFile(path, data, 0600)
+}
+
 // Config holds the full TOML configuration for the application.
 type Config struct {
 	Bungie   BungieConfig   `toml:"bungie"`
