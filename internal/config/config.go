@@ -29,6 +29,29 @@ func Load(path string) (*Config, error) {
 	return &cfg, nil
 }
 
+// WriteTemplate generates a human-readable TOML config file with placeholder
+// values and inline comments, then writes it to the given path.
+func WriteTemplate(path string) error {
+	cfg := &Config{
+		Bungie: BungieConfig{
+			APIKey:       "your-bungie-api-key",
+			ClientID:     12345,
+			ClientSecret: "your-client-secret",
+		},
+		Discord: DiscordConfig{
+			Token:     "your-discord-bot-token",
+			ChannelID: "123456789012345678",
+		},
+		Destiny: DestinyConfig{
+			GlobalName: "Player#1234",
+		},
+		Vendors: VendorsConfig{
+			Hashes: []uint{2796748885},
+		},
+	}
+	return Save(path, cfg)
+}
+
 // Save writes the Config struct back to a TOML file at the given path.
 // The file is written with mode 0600 since the config contains secrets.
 func Save(path string, cfg *Config) error {
