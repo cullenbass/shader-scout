@@ -39,10 +39,13 @@ func WriteTemplate(path string) error {
 			APIKey:       "your-bungie-api-key",
 			ClientID:     12345,
 			ClientSecret: "your-client-secret",
+			CallbackPort: DefaultCallbackPort,
+			CallbackCert: DefaultCallbackCert,
+			CallbackKey:  DefaultCallbackKey,
 		},
 		Discord: DiscordConfig{
-			Token:     "your-discord-bot-token",
-			ChannelID: "123456789012345678",
+			Token:  "your-discord-bot-token",
+			UserID: "123456789012345678",
 		},
 		Destiny: DestinyConfig{
 			GlobalName: "Player#1234",
@@ -73,6 +76,15 @@ type Config struct {
 	Vendors  VendorsConfig  `toml:"vendors"`
 }
 
+// DefaultCallbackPort is the default port for the OAuth callback server.
+const DefaultCallbackPort = 54321
+
+// DefaultCallbackCert is the default path for the callback server TLS cert.
+const DefaultCallbackCert = "callback-server.pem"
+
+// DefaultCallbackKey is the default path for the callback server TLS key.
+const DefaultCallbackKey = "callback-server-key.pem"
+
 // BungieConfig holds credentials for the Bungie API.
 type BungieConfig struct {
 	APIKey             string `toml:"api_key"`
@@ -82,12 +94,15 @@ type BungieConfig struct {
 	OAuthRefreshToken  string `toml:"oauth_refresh_token"`
 	OAuthTokenExpiresAt int64 `toml:"oauth_token_expires_at"`
 	MembershipID       uint64 `toml:"membership_id"`
+	CallbackPort       int    `toml:"callback_port"`
+	CallbackCert       string `toml:"callback_cert"`
+	CallbackKey        string `toml:"callback_key"`
 }
 
 // DiscordConfig holds credentials for the Discord bot.
 type DiscordConfig struct {
-	Token     string `toml:"token"`
-	ChannelID string `toml:"channel_id"`
+	Token  string `toml:"token"`
+	UserID string `toml:"user_id"`
 }
 
 // DestinyConfig holds user display preferences.
@@ -98,6 +113,30 @@ type DestinyConfig struct {
 // VendorsConfig holds the list of vendor hashes to monitor.
 type VendorsConfig struct {
 	Hashes []uint `toml:"hashes"`
+}
+
+// EffectiveCallbackPort returns the configured callback port, defaulting to DefaultCallbackPort.
+func (c *BungieConfig) EffectiveCallbackPort() int {
+	if c.CallbackPort == 0 {
+		return DefaultCallbackPort
+	}
+	return c.CallbackPort
+}
+
+// EffectiveCallbackCert returns the configured cert path, defaulting to DefaultCallbackCert.
+func (c *BungieConfig) EffectiveCallbackCert() string {
+	if c.CallbackCert == "" {
+		return DefaultCallbackCert
+	}
+	return c.CallbackCert
+}
+
+// EffectiveCallbackKey returns the configured key path, defaulting to DefaultCallbackKey.
+func (c *BungieConfig) EffectiveCallbackKey() string {
+	if c.CallbackKey == "" {
+		return DefaultCallbackKey
+	}
+	return c.CallbackKey
 }
 
 // Validate checks that all required configuration fields are present.
@@ -117,8 +156,8 @@ func (c *Config) Validate() error {
 	if c.Discord.Token == "" {
 		missing = append(missing, "discord.token")
 	}
-	if c.Discord.ChannelID == "" {
-		missing = append(missing, "discord.channel_id")
+	if c.Discord.UserID == "" {
+		missing = append(missing, "discord.user_id")
 	}
 	if c.Destiny.GlobalName == "" {
 		missing = append(missing, "destiny.global_name")

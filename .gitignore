@@ -8,6 +8,7 @@
 *.dll
 *.so
 *.dylib
+shader-scout
 
 # Test binary, built with `go test -c`
 *.test
@@ -24,7 +25,8 @@ go.work.sum
 
 # env file
 .env
+*.pem
+*.bak
 
 .pi-subagents/
-docs/
-PLAN.md
+config.toml
