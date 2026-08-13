@@ -27,20 +27,24 @@ const (
 	AdaVendorHash      = 2796748885
 )
 
-// Membership type constants.
+// Membership type constants, matching BungieMembershipType enum in the spec.
+// See bungie-openapi-2.json -> BungieMembershipType -> x-enum-values.
 const (
-	MembershipTypeAll         = 0
-	MembershipTypeBungieNet   = 1
-	MembershipTypePSN         = 2
-	MembershipTypeXbox        = 3
+	MembershipTypeAll         = -1 // "All" — only valid for searching (e.g. SearchDestinyPlayerByBungieName)
+	MembershipTypeBungieNet   = 254 // "BungieNext" — Bungie.net membership
+	MembershipTypePSN         = 2   // "TigerPsn"
+	MembershipTypeXbox        = 1   // "TigerXbox"
+	MembershipTypeSteam       = 3   // "TigerSteam"
 )
 
 // Component type constants for Destiny 2 profile/vendor requests.
+// Values match Destiny.DestinyComponentType enum in the spec.
+// See bungie-openapi-2.json -> DestinyComponentType -> x-enum-values.
 const (
-	ComponentProfiles             = 100
-	ComponentProfileInventories   = 101
-	ComponentCharacterProfiles    = 102
-	ComponentCharacterInventories = 105
-	ComponentVendors              = 200
-	ComponentVendorSales          = 201
+	ComponentProfiles             = 100 // Profiles — basic profile info + character IDs
+	ComponentProfileInventories   = 102 // ProfileInventories — profile-level inventory (vault)
+	ComponentCharacters           = 200 // Characters — character summary info
+	ComponentCharacterInventories = 201 // CharacterInventories — non-equipped character items
+	ComponentVendors              = 400 // Vendors — vendor base info
+	ComponentVendorSales          = 402 // VendorSales — items a vendor is selling
 )

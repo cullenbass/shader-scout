@@ -58,8 +58,8 @@ func TestValidate_AllFieldsPresent(t *testing.T) {
 			ClientSecret: "secret",
 		},
 		Discord: DiscordConfig{
-			Token:     "token",
-			ChannelID: "ch",
+			Token:  "token",
+			UserID: "ch",
 		},
 		Destiny: DestinyConfig{
 			GlobalName: "Player",
@@ -87,7 +87,7 @@ func TestValidate_AllFieldsMissing(t *testing.T) {
 		"bungie.client_id",
 		"bungie.client_secret",
 		"discord.token",
-		"discord.channel_id",
+		"discord.user_id",
 		"destiny.global_name",
 		"vendors.hashes",
 	}
@@ -144,7 +144,7 @@ func TestValidate_ReturnsSingleError(t *testing.T) {
 	// All 7 fields should be in one error
 	fieldCount := 0
 	fields := []string{"bungie.api_key", "bungie.client_id", "bungie.client_secret",
-		"discord.token", "discord.channel_id", "destiny.global_name", "vendors.hashes"}
+		"discord.token", "discord.user_id", "destiny.global_name", "vendors.hashes"}
 	for _, f := range fields {
 		if strings.Contains(msg, f) {
 			fieldCount++

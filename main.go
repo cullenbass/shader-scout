@@ -87,8 +87,9 @@ func main() {
 	}
 	defer notifier.Close()
 
-	// Create Scout and run check.
-	sc := scout.NewScout(client, make(map[uint32]bool))
+	// Create Scout with manifest cache and run check.
+	manifestCache := bungie.NewManifestCache(client)
+	sc := scout.NewScout(client, manifestCache)
 	alerts, err := scout.RunCheck(sc, cfg)
 	if err != nil {
 		log.Printf("ERROR: scout check failed: %v", err)

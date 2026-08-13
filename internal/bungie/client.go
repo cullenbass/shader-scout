@@ -77,7 +77,8 @@ func (c *Client) doRequest(method, url string, body io.Reader) (*http.Response, 
 // execute performs an HTTP request and unwraps the Bungie response envelope.
 // If the response indicates throttling (ThrottleSeconds > 0), it sleeps for
 // the required duration and retries once. If the response indicates an error
-// (non-zero ErrorCode), it returns an error with the Bungie error message.
+// (any ErrorCode other than 1, i.e. CommonSuccess), it returns an error with
+// the Bungie error message.
 //
 // Note: Go does not support type parameters on methods, so this is a standalone
 // generic function rather than a Client method.
@@ -120,9 +121,11 @@ func execute[T any](c *Client, method, url string) (*T, error) {
 	}
 
 	// Handle Bungie API errors.
-	if bungieResp.ErrorCode != 0 {
-		return nil, fmt.Errorf("bungie api error %d: %s (errorCode=%d)",
-			bungieResp.ErrorCode, bungieResp.ErrorStatus, bungieResp.ErrorCode)
+	// Per the spec, ErrorCode = 1 is CommonSuccess. Any other value (including 0
+	// = None) indicates a problem.
+	if bungieResp.ErrorCode != 1 {
+		return nil, fmt.Errorf("bungie api error %d: %s",
+			bungieResp.ErrorCode, bungieResp.ErrorStatus)
 	}
 
 	return &bungieResp.Response, nil

@@ -15,17 +15,21 @@ type ShaderAlert struct {
 	VendorName string
 }
 
-// Scout holds the Bungie API client and the set of owned shader hashes.
+// Scout holds the Bungie API client and manifest cache used during checks.
+// OwnedShaders is populated during RunCheck and used to cross-reference
+// vendor sales.
 type Scout struct {
 	Client       *bungie.Client
+	Manifest     *bungie.ManifestCache
 	OwnedShaders map[uint32]bool
 }
 
-// NewScout creates a new Scout with the given Bungie client and owned shader set.
-func NewScout(client *bungie.Client, ownedShaders map[uint32]bool) *Scout {
+// NewScout creates a new Scout with the given Bungie client and manifest cache.
+func NewScout(client *bungie.Client, mc *bungie.ManifestCache) *Scout {
 	return &Scout{
 		Client:       client,
-		OwnedShaders: ownedShaders,
+		Manifest:     mc,
+		OwnedShaders: make(map[uint32]bool),
 	}
 }
 
@@ -50,8 +54,8 @@ func CheckVendor(s *Scout, vendorHash uint, vendorName string, sales []bungie.Sh
 
 // RunCheck performs the full end-to-end scout cycle:
 //  1. Search player by global name to get membership ID + type.
-//  2. Get profile with inventory components.
-//  3. Extract owned shaders from the profile.
+//  2. Get profile with inventory components (100, 102, 200, 201).
+//  3. Extract owned shaders from the profile (using manifest to identify shaders).
 //  4. Pick a character ID (first available).
 //  5. For each configured vendor, fetch sales and compare against owned shaders.
 //  6. Return all alerts for shaders the player does not own.
@@ -68,11 +72,8 @@ func RunCheck(s *Scout, cfg *config.Config) ([]ShaderAlert, error) {
 		return nil, fmt.Errorf("get profile: %w", err)
 	}
 
-	// Extract owned shaders.
-	// Note: Requires a pre-populated set of known shader item hashes.
-	// TODO: Fetch shader hashes from manifest or use a hardcoded list.
-	ownedShaders := bungie.ExtractOwnedShaders(profileData, nil)
-	s.OwnedShaders = ownedShaders
+	// Extract owned shaders using the manifest cache to identify which items are shaders.
+	s.OwnedShaders = bungie.ExtractOwnedShaders(profileData, s.Manifest)
 
 	// Pick a character ID (first available).
 	if len(profileData.CharacterIDs) == 0 {
@@ -88,8 +89,9 @@ func RunCheck(s *Scout, cfg *config.Config) ([]ShaderAlert, error) {
 			return nil, fmt.Errorf("get vendor sales for hash %d: %w", vendorHash, err)
 		}
 
-		shaderSales := bungie.ExtractShaderSales(vendorData)
-		vendorName := fmt.Sprintf("Vendor %d", vendorHash)
+		// Extract only shader sales (filtered via manifest).
+		shaderSales := bungie.ExtractShaderSales(vendorData, s.Manifest)
+		vendorName := bungie.GetVendorName(s.Client, vendorHash)
 		alerts := CheckVendor(s, vendorHash, vendorName, shaderSales)
 		allAlerts = append(allAlerts, alerts...)
 	}

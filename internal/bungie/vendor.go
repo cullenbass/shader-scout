@@ -3,29 +3,39 @@ package bungie
 import (
 	"fmt"
 	"net/http"
-	"strconv"
 )
 
 // DestinyCostEntry represents a single cost item in a vendor sale.
+// This corresponds to Destiny.DestinyItemQuantity in the spec, but we only
+// need the itemHash and quantity fields.
 type DestinyCostEntry struct {
 	ItemHash uint32 `json:"itemHash"`
 	Quantity int    `json:"quantity"`
 }
 
 // DestinyVendorSaleEntry represents a single sale entry from a vendor.
+// It maps to Destiny.Entities.Vendors.DestinyVendorSaleItemComponent in the spec.
+// The JSON key in the response is the vendorItemIndex (int32), not a "sale hash".
 type DestinyVendorSaleEntry struct {
-	ItemHash uint32            `json:"itemHash"`
-	Costs    []DestinyCostEntry `json:"costs"`
+	ItemHash      uint32             `json:"itemHash"`
+	Costs         []DestinyCostEntry `json:"costs"`
+	SaleStatus    int                `json:"saleStatus"`
+	Quantity      int                `json:"quantity"`
+	ApiPurchasable bool              `json:"apiPurchasable"`
 }
 
-// DestinyVendorSalesComponent holds the raw vendor sales data keyed by sale hash.
+// DestinyVendorSalesComponent wraps the vendor sales data.
+// Per the spec, the "sales" field is DictionaryComponentResponseOfint32AndDestinyVendorSaleItemComponent:
+// {"data": {<vendorItemIndex>: DestinyVendorSaleItemComponent}, "privacy": int, "disabled": bool}
 type DestinyVendorSalesComponent struct {
-	Sales map[string]*DestinyVendorSaleEntry `json:"Sales"`
+	Data     map[int32]*DestinyVendorSaleEntry `json:"data"`
+	Privacy  int                               `json:"privacy"`
+	Disabled bool                              `json:"disabled"`
 }
 
 // VendorData contains extracted sales data from a vendor.
 type VendorData struct {
-	Sales map[uint64]*DestinyVendorSaleEntry
+	Sales map[int32]*DestinyVendorSaleEntry
 }
 
 // CostItem represents a single cost component for a vendor sale.
@@ -35,20 +45,29 @@ type CostItem struct {
 }
 
 // ShaderSale represents a shader available for purchase from a vendor.
-// Name is a placeholder populated later from manifest lookups.
+// Name is populated from the manifest lookup.
 type ShaderSale struct {
 	ItemHash uint32
 	Name     string
 	Costs    []CostItem
 }
 
-// ExtractShaderSales converts vendor sales data into ShaderSale structs.
-// It returns all sales entries; the caller (scout layer) is responsible for
-// filtering by shader category using manifest data or known shader hashes.
-func ExtractShaderSales(vendorData *VendorData) []ShaderSale {
+// ExtractShaderSales converts vendor sales data into ShaderSale structs,
+// filtering to only items that are shaders (identified via the manifest cache).
+// The name field is populated from the item definition's display properties.
+func ExtractShaderSales(vendorData *VendorData, mc *ManifestCache) []ShaderSale {
 	var sales []ShaderSale
 
 	for _, entry := range vendorData.Sales {
+		if entry == nil {
+			continue
+		}
+
+		// Only include items that are shaders.
+		if !mc.IsShader(entry.ItemHash) {
+			continue
+		}
+
 		costs := make([]CostItem, len(entry.Costs))
 		for i, c := range entry.Costs {
 			costs[i] = CostItem{
@@ -57,9 +76,10 @@ func ExtractShaderSales(vendorData *VendorData) []ShaderSale {
 			}
 		}
 
+		name := mc.GetItemName(entry.ItemHash)
 		sales = append(sales, ShaderSale{
 			ItemHash: entry.ItemHash,
-			Name:     fmt.Sprintf("Shader %d", entry.ItemHash),
+			Name:     name,
 			Costs:    costs,
 		})
 	}
@@ -69,27 +89,46 @@ func ExtractShaderSales(vendorData *VendorData) []ShaderSale {
 
 // GetVendorSales fetches vendor sales data for a specific vendor and character.
 // It calls GET /Destiny2/{membershipType}/Profile/{destinyMembershipId}/Character/{characterId}/Vendors/{vendorHash}/
-// with components=200,201 (Vendors, VendorSales).
+// with components=400,402 (Vendors, VendorSales).
 func GetVendorSales(c *Client, membershipID int64, membershipType int, characterID string, vendorHash uint) (*VendorData, error) {
-	url := fmt.Sprintf("%s/Destiny2/%d/Profile/%d/Character/%s/Vendors/%d/?components=200,201",
-		BaseURL, membershipType, membershipID, characterID, vendorHash)
+	endpointURL := fmt.Sprintf("%s/Destiny2/%d/Profile/%d/Character/%s/Vendors/%d/?components=%d,%d",
+		BaseURL, membershipType, membershipID, characterID, vendorHash,
+		ComponentVendors, ComponentVendorSales)
 
-	salesResp, err := execute[*DestinyVendorSalesComponent](c, http.MethodGet, url)
+	salesResp, err := execute[*DestinyVendorSalesComponent](c, http.MethodGet, endpointURL)
 	if err != nil {
 		return nil, fmt.Errorf("get vendor sales: %w", err)
 	}
 
 	vendorData := &VendorData{
-		Sales: make(map[uint64]*DestinyVendorSaleEntry),
+		Sales: make(map[int32]*DestinyVendorSaleEntry),
 	}
 
-	for saleHash, entry := range (*salesResp).Sales {
-		hash, err := strconv.ParseUint(saleHash, 10, 64)
-		if err != nil {
-			continue
-		}
-		vendorData.Sales[hash] = entry
+	for vendorItemIndex, entry := range (*salesResp).Data {
+		vendorData.Sales[vendorItemIndex] = entry
 	}
 
 	return vendorData, nil
+}
+
+// GetVendorName looks up the vendor's display name from the manifest.
+// Falls back to "Vendor {hash}" if the definition cannot be found.
+func GetVendorName(c *Client, vendorHash uint) string {
+	endpointURL := fmt.Sprintf("%s/Destiny2/Manifest/DestinyVendorDefinition/%d/",
+		BaseURL, vendorHash)
+
+	vendorDef, err := execute[DestinyVendorDefinition](c, http.MethodGet, endpointURL)
+	if err != nil || vendorDef == nil {
+		return fmt.Sprintf("Vendor %d", vendorHash)
+	}
+
+	if vendorDef.DisplayName != "" {
+		return vendorDef.DisplayName
+	}
+	return fmt.Sprintf("Vendor %d", vendorHash)
+}
+
+// DestinyVendorDefinition is a minimal subset of the vendor manifest definition.
+type DestinyVendorDefinition struct {
+	DisplayName string `json:"displayName"`
 }

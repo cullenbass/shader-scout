@@ -30,3 +30,4 @@ go.work.sum
 
 .pi-subagents/
 config.toml
+.DS_Store

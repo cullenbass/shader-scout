@@ -2,6 +2,7 @@ package discord
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/cullenbass/shader-scout/internal/bungie"
@@ -22,8 +23,22 @@ func buildEmbed(alerts []scout.ShaderAlert) *discordgo.MessageEmbed {
 		return nil
 	}
 
-	// Determine vendor name from the first alert (alerts are grouped by vendor).
-	vendorName := alerts[0].VendorName
+	// Collect unique vendor names for the title.
+	vendorNames := make([]string, 0, len(alerts))
+	seen := make(map[string]bool)
+	for _, alert := range alerts {
+		if !seen[alert.VendorName] {
+			seen[alert.VendorName] = true
+			vendorNames = append(vendorNames, alert.VendorName)
+		}
+	}
+
+	var title string
+	if len(vendorNames) == 1 {
+		title = fmt.Sprintf("New Shaders Available at %s!", vendorNames[0])
+	} else {
+		title = fmt.Sprintf("New Shaders Available (%s)!", strings.Join(vendorNames, ", "))
+	}
 
 	// Build one field per shader alert.
 	var fields []*discordgo.MessageEmbedField
@@ -33,19 +48,19 @@ func buildEmbed(alerts []scout.ShaderAlert) *discordgo.MessageEmbed {
 			shaderName = fmt.Sprintf("Shader #%d", alert.ItemHash)
 		}
 		fields = append(fields, &discordgo.MessageEmbedField{
-			Name:    shaderName,
-			Value:   formatCosts(alert.Costs),
-			Inline:  true,
+			Name:   shaderName,
+			Value:  formatCosts(alert.Costs),
+			Inline: true,
 		})
 	}
 
 	return &discordgo.MessageEmbed{
-		Title:       fmt.Sprintf("New Shaders Available at %s!", vendorName),
+		Title:       title,
 		Description: fmt.Sprintf("%d shader(s) you don't own are available for purchase.", len(alerts)),
 		Color:       16753920, // Gold/amber color for Bright Dust theme
 		Fields:      fields,
 		Footer: &discordgo.MessageEmbedFooter{
-			Text:    "Shader Scout",
+			Text: "Shader Scout",
 		},
 		Timestamp: time.Now().Format(time.RFC3339),
 	}
@@ -67,5 +82,5 @@ func formatCosts(costs []bungie.CostItem) string {
 	if len(parts) == 0 {
 		return "Free"
 	}
-	return parts[0]
+	return strings.Join(parts, " + ")
 }

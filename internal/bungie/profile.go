@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 )
@@ -41,22 +40,38 @@ func parseGlobalName(globalName string) (string, int, error) {
 
 // SearchPlayer looks up a Destiny 2 player by their global name (e.g., "Player#1234")
 // and returns the first matching player result.
+//
+// Uses POST /Destiny2/SearchDestinyPlayerByBungieName/{membershipType}/ with
+// a JSON body matching Bungie's User.ExactSearchRequest schema:
+// {"displayName": "<name>", "displayNameCode": <tag>}
+//
+// Per the spec, membershipType = -1 ("All") is the only valid value for player
+// searching (0 = "None" is not the same as "All").
 func SearchPlayer(c *Client, globalName string) (*PlayerSearchResponse, error) {
 	name, tag, err := parseGlobalName(globalName)
 	if err != nil {
 		return nil, fmt.Errorf("parse global name: %w", err)
 	}
 
-	formData := fmt.Sprintf("membershipType:%d&membershipName:%s#%d",
-		MembershipTypeAll, name, tag)
-	encoded := url.Values{"formData": {formData}}.Encode()
+	// Build JSON body matching User.ExactSearchRequest.
+	bodyBytes, err := json.Marshal(map[string]any{
+		"displayName":     name,
+		"displayNameCode": tag,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("marshal search body: %w", err)
+	}
 
-	req, err := http.NewRequest(http.MethodPost, BaseURL+"/Destiny2/SearchDestinyPlayerByBungieName/"+strconv.Itoa(MembershipTypeAll), strings.NewReader(encoded))
+	// Per the spec, membershipType = -1 ("All") is only valid for searching.
+	endpointURL := fmt.Sprintf("%s/Destiny2/SearchDestinyPlayerByBungieName/%d/",
+		BaseURL, MembershipTypeAll)
+
+	req, err := http.NewRequest(http.MethodPost, endpointURL, strings.NewReader(string(bodyBytes)))
 	if err != nil {
 		return nil, fmt.Errorf("create search request: %w", err)
 	}
 	req.Header.Set("X-API-Key", c.apiKey)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -64,18 +79,20 @@ func SearchPlayer(c *Client, globalName string) (*PlayerSearchResponse, error) {
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("read response body: %w", err)
 	}
 
 	var bungieResp BungieResponse[[]PlayerSearchResponse]
-	if err := json.Unmarshal(body, &bungieResp); err != nil {
+	if err := json.Unmarshal(respBody, &bungieResp); err != nil {
 		return nil, fmt.Errorf("decode response: %w", err)
 	}
 
-	if bungieResp.ErrorCode != 0 {
-		return nil, fmt.Errorf("bungie api error %d: %s", bungieResp.ErrorCode, bungieResp.ErrorStatus)
+	// Per the spec, ErrorCode = 1 is CommonSuccess.
+	if bungieResp.ErrorCode != 1 {
+		return nil, fmt.Errorf("bungie api error %d: %s",
+			bungieResp.ErrorCode, bungieResp.ErrorStatus)
 	}
 
 	if len(bungieResp.Response) == 0 {
@@ -88,9 +105,9 @@ func SearchPlayer(c *Client, globalName string) (*PlayerSearchResponse, error) {
 // ProfileResponse is the top-level response from GET /Destiny2/{membershipType}/Profile/{destinyMembershipId}/.
 // It corresponds to Destiny.Responses.DestinyProfileResponse in the Bungie OpenAPI spec.
 type ProfileResponse struct {
-	Profile           SingleComponentResponseOfDestinyProfileComponent `json:"profile"`
-	ProfileInventory  SingleComponentResponseOfDestinyInventoryComponent `json:"profileInventory"`
-	Characters        DictionaryComponentResponseOfDestinyCharacterComponent `json:"characters"`
+	Profile            SingleComponentResponseOfDestinyProfileComponent   `json:"profile"`
+	ProfileInventory   SingleComponentResponseOfDestinyInventoryComponent `json:"profileInventory"`
+	Characters         DictionaryComponentResponseOfDestinyCharacterComponent   `json:"characters"`
 	CharacterInventories DictionaryComponentResponseOfDestinyInventoryComponent `json:"characterInventories"`
 }
 
@@ -133,36 +150,36 @@ type DestinyProfileComponent struct {
 
 // UserInfoCard matches User.UserInfoCard from the Bungie API spec.
 type UserInfoCard struct {
-	SupplementalDisplayName     string `json:"supplementalDisplayName"`
-	IconPath                    string `json:"iconPath"`
-	CrossSaveOverride           int    `json:"crossSaveOverride"`
-	ApplicableMembershipTypes   []int  `json:"applicableMembershipTypes"`
-	IsPublic                    bool   `json:"isPublic"`
-	MembershipType              int    `json:"membershipType"`
-	MembershipID                int64  `json:"membershipId"`
-	DisplayName                 string `json:"displayName"`
-	BungieGlobalDisplayName     string `json:"bungieGlobalDisplayName"`
-	BungieGlobalDisplayNameCode int    `json:"bungieGlobalDisplayNameCode"`
+	SupplementalDisplayName    string `json:"supplementalDisplayName"`
+	IconPath                   string `json:"iconPath"`
+	CrossSaveOverride          int    `json:"crossSaveOverride"`
+	ApplicableMembershipTypes  []int  `json:"applicableMembershipTypes"`
+	IsPublic                   bool   `json:"isPublic"`
+	MembershipType             int    `json:"membershipType"`
+	MembershipID               int64  `json:"membershipId"`
+	DisplayName                string `json:"displayName"`
+	BungieGlobalDisplayName    string `json:"bungieGlobalDisplayName"`
+	BungieGlobalDisplayNameCode int   `json:"bungieGlobalDisplayNameCode"`
 }
 
-// DestinyCharacterComponent is the "Characters" component (component type 102).
+// DestinyCharacterComponent is the "Characters" component (component type 200).
 // It contains base properties of a character.
 type DestinyCharacterComponent struct {
-	MembershipID           int64            `json:"membershipId"`
-	MembershipType         int              `json:"membershipType"`
-	CharacterID            int64            `json:"characterId"`
-	DateLastPlayed         string           `json:"dateLastPlayed"`
-	MinutesPlayedThisSession int64          `json:"minutesPlayedThisSession"`
-	MinutesPlayedTotal     int64            `json:"minutesPlayedTotal"`
-	Light                  int              `json:"light"`
-	Stats                  map[int]int      `json:"stats"`
-	ClassHash              uint32           `json:"classHash"`
-	EmblemPath             string           `json:"emblemPath"`
-	BaseCharacterLevel     int              `json:"baseCharacterLevel"`
+	MembershipID            int64     `json:"membershipId"`
+	MembershipType          int       `json:"membershipType"`
+	CharacterID             int64     `json:"characterId"`
+	DateLastPlayed          string    `json:"dateLastPlayed"`
+	MinutesPlayedThisSession int64    `json:"minutesPlayedThisSession"`
+	MinutesPlayedTotal      int64     `json:"minutesPlayedTotal"`
+	Light                   int       `json:"light"`
+	Stats                   map[int]int `json:"stats"`
+	ClassHash               uint32    `json:"classHash"`
+	EmblemPath              string    `json:"emblemPath"`
+	BaseCharacterLevel      int       `json:"baseCharacterLevel"`
 }
 
 // DestinyInventoryComponent is the "ProfileInventories" / "CharacterInventories" component
-// (component types 101 / 105). It contains an array of inventory items.
+// (component types 102 / 201). It contains an array of inventory items.
 type DestinyInventoryComponent struct {
 	Items []DestinyItemComponent `json:"items"`
 }
@@ -170,22 +187,23 @@ type DestinyInventoryComponent struct {
 // DestinyItemComponent represents a single item in a Destiny 2 inventory.
 // Note: itemCategoryHashes is NOT available here — it exists only in
 // DestinyInventoryItemDefinition (the manifest definition, not the instance).
+// To identify whether an item is a shader, look it up via the manifest cache.
 type DestinyItemComponent struct {
-	ItemHash               uint32   `json:"itemHash"`
-	ItemInstanceId         int64    `json:"itemInstanceId"`
-	Quantity               int      `json:"quantity"`
-	BindStatus             int      `json:"bindStatus"`
-	Location               int      `json:"location"`
-	BucketHash             uint32   `json:"bucketHash"`
-	TransferStatus         int      `json:"transferStatus"`
-	Lockable               bool     `json:"lockable"`
-	State                  int      `json:"state"`
-	OverrideStyleItemHash  uint32   `json:"overrideStyleItemHash"`
-	ExpirationDate         string   `json:"expirationDate"`
-	IsWrapper              bool     `json:"isWrapper"`
+	ItemHash                uint32   `json:"itemHash"`
+	ItemInstanceId          int64    `json:"itemInstanceId"`
+	Quantity                int      `json:"quantity"`
+	BindStatus              int      `json:"bindStatus"`
+	Location                int      `json:"location"`
+	BucketHash              uint32   `json:"bucketHash"`
+	TransferStatus          int      `json:"transferStatus"`
+	Lockable                bool     `json:"lockable"`
+	State                   int      `json:"state"`
+	OverrideStyleItemHash   uint32   `json:"overrideStyleItemHash"`
+	ExpirationDate          string   `json:"expirationDate"`
+	IsWrapper               bool     `json:"isWrapper"`
 	TooltipNotificationIndexes []int `json:"tooltipNotificationIndexes"`
-	MetricHash             uint32   `json:"metricHash"`
-	VersionNumber          int      `json:"versionNumber"`
+	MetricHash              uint32   `json:"metricHash"`
+	VersionNumber           int      `json:"versionNumber"`
 }
 
 // ProfileData contains extracted character IDs and inventory items from a Bungie profile.
@@ -197,14 +215,14 @@ type ProfileData struct {
 
 // GetProfile fetches the user's Destiny 2 profile with inventory components.
 // It calls GET /Destiny2/{membershipType}/Profile/{destinyMembershipId}/ with
-// components=100,101,102,105 (Profiles, ProfileInventories, Characters, CharacterInventories).
+// components=100,102,200,201 (Profiles, ProfileInventories, Characters, CharacterInventories).
 func GetProfile(c *Client, membershipID int64, membershipType int) (*ProfileData, error) {
-	url := fmt.Sprintf("%s/Destiny2/%d/Profile/%d/?components=%d,%d,%d,%d",
+	endpointURL := fmt.Sprintf("%s/Destiny2/%d/Profile/%d/?components=%d,%d,%d,%d",
 		BaseURL, membershipType, membershipID,
 		ComponentProfiles, ComponentProfileInventories,
-		ComponentCharacterProfiles, ComponentCharacterInventories)
+		ComponentCharacters, ComponentCharacterInventories)
 
-	profileResp, err := execute[*ProfileResponse](c, http.MethodGet, url)
+	profileResp, err := execute[*ProfileResponse](c, http.MethodGet, endpointURL)
 	if err != nil {
 		return nil, fmt.Errorf("get profile: %w", err)
 	}
@@ -240,15 +258,17 @@ func GetProfile(c *Client, membershipID int64, membershipType int) (*ProfileData
 // owned shader item hashes. It checks both profile-level (vault) and
 // character-level inventories.
 //
-// Note: itemCategoryHashes is not available on DestinyItemComponent (it exists
-// only in DestinyInventoryItemDefinition, the manifest). This function requires
-// a pre-populated set of known shader item hashes to filter against.
-func ExtractOwnedShaders(profileData *ProfileData, shaderHashes map[uint32]bool) map[uint32]bool {
+// Since itemCategoryHashes is not available on DestinyItemComponent (it exists
+// only in DestinyInventoryItemDefinition in the manifest), this function uses
+// the ManifestCache to look up each unique item hash and determine whether it
+// is a shader (i.e., its itemCategoryHashes contains ShaderCategoryHash).
+// Results are cached to avoid redundant manifest lookups.
+func ExtractOwnedShaders(profileData *ProfileData, mc *ManifestCache) map[uint32]bool {
 	owned := make(map[uint32]bool)
 
 	// Check profile-level (vault) inventory.
 	for _, item := range profileData.ProfileItems {
-		if shaderHashes[item.ItemHash] {
+		if mc.IsShader(item.ItemHash) {
 			owned[item.ItemHash] = true
 		}
 	}
@@ -256,7 +276,7 @@ func ExtractOwnedShaders(profileData *ProfileData, shaderHashes map[uint32]bool)
 	// Check character-level inventories.
 	for _, charItems := range profileData.CharacterItems {
 		for _, item := range charItems {
-			if shaderHashes[item.ItemHash] {
+			if mc.IsShader(item.ItemHash) {
 				owned[item.ItemHash] = true
 			}
 		}
