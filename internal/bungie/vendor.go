@@ -33,6 +33,15 @@ type DestinyVendorSalesComponent struct {
 	Disabled bool                              `json:"disabled"`
 }
 
+// DestinyVendorSalesResponse is the Response payload returned by the singular
+// GET /Destiny2/.../Vendors/{vendorHash}/ endpoint. Unlike the profile-level
+// responses, the sales component is NESTED under "sales" (the top-level
+// Response object also contains "vendor", "categories", "currencyLookups",
+// and "stringVariables"). We only need the sales component here.
+type DestinyVendorSalesResponse struct {
+	Sales *DestinyVendorSalesComponent `json:"sales"`
+}
+
 // VendorData contains extracted sales data from a vendor.
 type VendorData struct {
 	Sales map[int32]*DestinyVendorSaleEntry
@@ -95,7 +104,7 @@ func GetVendorSales(c *Client, membershipID int64, membershipType int, character
 		BaseURL, membershipType, membershipID, characterID, vendorHash,
 		ComponentVendors, ComponentVendorSales)
 
-	salesResp, err := execute[*DestinyVendorSalesComponent](c, http.MethodGet, endpointURL)
+	salesResp, err := execute[DestinyVendorSalesResponse](c, http.MethodGet, endpointURL)
 	if err != nil {
 		return nil, fmt.Errorf("get vendor sales: %w", err)
 	}
@@ -104,11 +113,22 @@ func GetVendorSales(c *Client, membershipID int64, membershipType int, character
 		Sales: make(map[int32]*DestinyVendorSaleEntry),
 	}
 
-	for vendorItemIndex, entry := range (*salesResp).Data {
+	if salesResp.Sales == nil || salesResp.Sales.Data == nil {
+		return vendorData, nil
+	}
+	for vendorItemIndex, entry := range salesResp.Sales.Data {
 		vendorData.Sales[vendorItemIndex] = entry
 	}
 
 	return vendorData, nil
+}
+
+// vendorIdentifierDisplayNames maps known vendor identifiers (from the manifest's
+// vendorIdentifier field) to friendly display names. Some vendors — e.g. the
+// Eververse bright dust rotator — have an empty displayProperties.name, so we
+// fall back to this mapping.
+var vendorIdentifierDisplayNames = map[string]string{
+	"EVERVERSE_BRIGHT_DUST_ROTATOR_LEGENDARY_SHADERS": "Eververse Bright Dust Shaders",
 }
 
 // GetVendorName looks up the vendor's display name from the manifest.
@@ -122,13 +142,20 @@ func GetVendorName(c *Client, vendorHash uint) string {
 		return fmt.Sprintf("Vendor %d", vendorHash)
 	}
 
-	if vendorDef.DisplayName != "" {
-		return vendorDef.DisplayName
+	if name := vendorDef.DisplayProperties.Name; name != "" {
+		return name
+	}
+	if name, ok := vendorIdentifierDisplayNames[vendorDef.VendorIdentifier]; ok {
+		return name
 	}
 	return fmt.Sprintf("Vendor %d", vendorHash)
 }
 
 // DestinyVendorDefinition is a minimal subset of the vendor manifest definition.
+// Note: the live API returns the display name under displayProperties.name;
+// there is no top-level "displayName" field. Some vendors have an empty name
+// but a stable vendorIdentifier (e.g. EVERVERSE_BRIGHT_DUST_ROTATOR_...).
 type DestinyVendorDefinition struct {
-	DisplayName string `json:"displayName"`
+	DisplayProperties DestinyDisplayProperties `json:"displayProperties"`
+	VendorIdentifier  string                   `json:"vendorIdentifier"`
 }

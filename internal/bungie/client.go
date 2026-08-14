@@ -22,7 +22,9 @@ type Client struct {
 // If httpClient is nil, http.DefaultClient is used.
 func NewClient(apiKey string, httpClient *http.Client) *Client {
 	if httpClient == nil {
-		httpClient = http.DefaultClient
+		httpClient = &http.Client{
+			Timeout: 30 * time.Second,
+		}
 	}
 	return &Client{
 		httpClient: httpClient,
@@ -122,10 +124,12 @@ func execute[T any](c *Client, method, url string) (*T, error) {
 
 	// Handle Bungie API errors.
 	// Per the spec, ErrorCode = 1 is CommonSuccess. Any other value (including 0
-	// = None) indicates a problem.
+	// = None) indicates a problem. Bungie may return non-200 HTTP status codes
+	// alongside the envelope for server-side errors (e.g. 500 for unavailable
+	// vendors). We include the HTTP status for diagnostics.
 	if bungieResp.ErrorCode != 1 {
-		return nil, fmt.Errorf("bungie api error %d: %s",
-			bungieResp.ErrorCode, bungieResp.ErrorStatus)
+		return nil, fmt.Errorf("bungie api error %d (HTTP %d): %s",
+			bungieResp.ErrorCode, resp.StatusCode, bungieResp.ErrorStatus)
 	}
 
 	return &bungieResp.Response, nil

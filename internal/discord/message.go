@@ -11,7 +11,12 @@ import (
 )
 
 // BrightDustItemHash is the item hash for Bright Dust in Destiny 2.
-const BrightDustItemHash = 2415876716
+// Verified against the live manifest: 2817410917 (the old 2415876716 no
+// longer exists).
+const BrightDustItemHash = 2817410917
+
+// SilverItemHash is the item hash for Silver (premium currency) in Destiny 2.
+const SilverItemHash = 3147280338
 
 // buildEmbed constructs a Discord embed message from a list of shader alerts.
 // It returns nil if there are no alerts.
@@ -66,6 +71,20 @@ func buildEmbed(alerts []scout.ShaderAlert) *discordgo.MessageEmbed {
 	}
 }
 
+// buildTestEmbed constructs a simple embed confirming the Discord setup works.
+// It is used by the -test-message flag and does not contain any shader data.
+func buildTestEmbed() *discordgo.MessageEmbed {
+	return &discordgo.MessageEmbed{
+		Title:       "Shader Scout — Test Message",
+		Description: "Your Discord notification setup is working. This is a test message.",
+		Color:       16753920, // Gold/amber color for Bright Dust theme
+		Footer: &discordgo.MessageEmbedFooter{
+			Text: "Shader Scout",
+		},
+		Timestamp: time.Now().Format(time.RFC3339),
+	}
+}
+
 // formatCosts converts a slice of cost items into a human-readable string.
 // Known currencies (like Bright Dust) are named; unknown item hashes are shown
 // as their raw hash value.
@@ -75,6 +94,8 @@ func formatCosts(costs []bungie.CostItem) string {
 		switch cost.ItemHash {
 		case BrightDustItemHash:
 			parts = append(parts, fmt.Sprintf("%d Bright Dust", cost.Quantity))
+		case SilverItemHash:
+			parts = append(parts, fmt.Sprintf("%d Silver", cost.Quantity))
 		default:
 			parts = append(parts, fmt.Sprintf("%d x Item #%d", cost.Quantity, cost.ItemHash))
 		}

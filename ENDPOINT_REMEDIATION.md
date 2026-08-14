@@ -212,3 +212,60 @@ Each unique item hash is fetched at most once per process lifetime.
 - **Deduplication of repeated alerts** — not in original scope (PLAN.md: "skip for now")
 - **Scheduler package** — PLAN.md mentions `internal/scheduler/scheduler.go` but it was never implemented; the single-shot cron model (Work 22, 28) is the actual architecture
 - **Multiple-character vendor queries** — Ada vendor data is per-character; the code checks the first character. This is correct since character inventories are per-character but shaders are account-wide (stored at profile level)
+
+---
+
+## Addendum (2026-08-13) — Live API 500 (Error 1622 DestinyInvalidRequest)
+
+**Symptom:** `go run .` logged `WARN: vendor 2796748885 unavailable, skipping: get vendor sales: bungie api error 1622 (HTTP 500): DestinyInvalidRequest` for both configured vendor hashes, then exited normally with no shader checks.
+
+**Root cause — the configured vendor hashes were stale/wrong, and several code assumptions no longer matched the live manifest:**
+
+1. **`2796748885` is not a vendor at all.** The repo's `AdaVendorHash` constant (and `config.toml`) referenced a hash that does not exist in the current manifest. The real Ada-1 (Armor Synthesis / shaders) is **`350061650`**. The singular vendor endpoint returns `1622 DestinyInvalidRequest` (HTTP 500) whenever the requested hash is not in the character's current vendor set — that is the source of the 500.
+2. **`788270413` (Tess Everis) is valid but disabled** (`enabled: false` in the manifest) and absent from the character's vendor rotation. The working Eververse storefront is **`3361454721`** (same display name, `enabled: true`, present in the character's vendor list).
+3. **`ShaderCategoryHash` was wrong for this manifest.** The old constant `255991429` no longer exists. Shaders now carry item category **`41`** (traitId `item.shader`; verified for Molten Copper, Arctic Pearl, etc.). With the old constant, `IsShader` returned false for everything and no shader was ever detected.
+4. **`GetVendorSales` parsed the wrong response shape.** The singular endpoint returns `Response.sales.data.<vendorItemIndex>` — the sales component is *nested* under `sales`, not at the top level of `Response`. The prior fix (Fix 4) assumed a flat top-level `data`, so `sales` always came back empty (0 entries) even for successful calls.
+5. **Vendor display name lives at `displayProperties.name`**, not a top-level `displayName` field, so `GetVendorName` always fell back to `"Vendor {hash}"`.
+6. **Owned-shader detection only scanned inventory.** Shaders are *collectibles* — players own them via the account-wide Collections, not by carrying them. The app reported only 2 owned shaders (inventory) and false-positives for shaders the player had already collected.
+
+**Fixes (all verified against the live API):**
+
+| File | Change |
+|---|---|
+| `config.toml` | `hashes = [350061650, 3361454721]` — Ada-1 + Eververse (Tess), both valid + currently available |
+| `internal/bungie/types.go` | `ShaderCategoryHash = 41` (was 255991429); `AdaVendorHash = 350061650` (was 2796748885); added `ComponentCollectibles = 800` |
+| `internal/bungie/vendor.go` | Added `DestinyVendorSalesResponse` wrapper (`sales` nested); `GetVendorSales` reads `salesResp.Sales.Data`; `DestinyVendorDefinition` now reads `displayProperties.name` |
+| `internal/bungie/manifest.go` | Added `CollectibleHash` to `DestinyInventoryItemDefinition`; added `IsCollected(itemHash, collected)`; updated stale comments |
+| `internal/bungie/profile.go` | `ProfileResponse` + structs for the Collectibles component (800); `GetProfile` requests `components=100,102,200,201,800`; `ProfileData.CollectedCollectibles`; owned collectible = state bit 0 (NotYetCollected) clear |
+| `internal/scout/scout.go` | `CheckVendor` takes the collected set and treats a sale as owned if `IsCollected` (manifest collectibleHash in collected set) or in inventory |
+| `internal/config/config.go`, `config_test.go` | Template/test vendor hash updated to 350061650 |
+
+**Verified end-to-end:** `go run .` now completes with no 500, no WARNs, and reports `No new shaders found.` when the player owns every shader the configured vendors currently sell (Ada-1 currently sells 6 shaders; the player's account has all 6 collected). Tess currently sells 0 shaders (223 non-shader items; the only shader-named item is actually a weapon ornament).
+
+## Addendum 2 (2026-08-14) — Eververse Bright Dust rotator
+
+**Symptom:** The user reported Tess selling Pixel Imperfect, Warrior's Iron, Celestia, and Crimson Passion for 300 Bright Dust, but the app found 0 shaders at the configured Eververse hash (3361454721).
+
+**Root cause:** The Eververse bright-dust shader rotation is a **separate vendor** from the silver storefront: vendor **2041776156** (`vendorIdentifier = EVERVERSE_BRIGHT_DUST_ROTATOR_LEGENDARY_SHADERS`), which sells only shaders for Bright Dust (2817410917). It was not in the configured vendor list. It also has an empty `displayProperties.name`, so `GetVendorName` needed a `vendorIdentifier` fallback.
+
+**Additional stale constant found:** `BrightDustItemHash` was `2415876716` (does not exist in the manifest). The live Bright Dust hash is **2817410917**; Silver is **3147280338**. The cost formatter now names both currencies.
+
+**Fixes:**
+- `config.toml` — added `2041776156` to `hashes`.
+- `internal/bungie/vendor.go` — `DestinyVendorDefinition` now reads `vendorIdentifier`; `GetVendorName` maps `EVERVERSE_BRIGHT_DUST_ROTATOR_LEGENDARY_SHADERS` → "Eververse Bright Dust Shaders".
+- `internal/discord/message.go` — `BrightDustItemHash = 2817410917`; added `SilverItemHash = 3147280338` and silver formatting.
+- `main.go` — alert details are logged before sending; a Discord delivery failure is no longer fatal (exit 0) since the check itself succeeded.
+
+**Verified end-to-end:** The app now reports exactly one alert — **Celestia** (912276057, 300 Bright Dust) at Eververse Bright Dust Shaders — matching the player's collectible state (Celestia's collectible is absent; the other three are collected). The Discord send still fails with HTTP 401 because `discord.token` in `config.toml` is not a valid bot token (separate config issue — the user must supply a valid token).
+
+## Addendum 3 (2026-08-14) — Collectibles split across profile & character levels
+
+**Symptom:** After Addendum 2, the app alerted for Celestia even though the player already owned it.
+
+**Root cause (shader-scout bug, not the API):** Bungie splits the Collectibles component (800) across two levels. The player's Celestia collectible (1915346023) lives only in **characterCollectibles** (state=64 on all 3 characters) while Pixel Imperfect / Warrior's Iron / Crimson Passion live only in **profileCollectibles**. The code read only `profileCollectibles`, so any shader whose collectible data is character-level was treated as unowned.
+
+**Fix (`internal/bungie/profile.go`):**
+- Added `CharacterCollectibles` (`DictionaryComponentResponseOfDestinyCollectiblesComponent`) to `ProfileResponse`.
+- `GetProfile` now merges collectible state from **both** `profileCollectibles` and `characterCollectibles`; a collectible with the NotYetCollected bit (0x1) clear at either level counts as owned.
+
+**Verified:** `go run .` reports `No new shaders found.` — Celestia is no longer falsely alerted. The fix is rotation-proof: the next Eververse bright-dust set of four will be checked against the merged collectible set regardless of which level the API reports them at.

@@ -15,6 +15,7 @@ import (
 func main() {
 	configPath := flag.String("config", "./config.toml", "path to config file")
 	authOnly := flag.Bool("auth-only", false, "perform OAuth authorization then exit")
+	testMessage := flag.Bool("test-message", false, "send a test message via Discord and exit (does not touch the Bungie API)")
 	flag.Parse()
 
 	// Load config.
@@ -41,6 +42,26 @@ func main() {
 
 	log.Printf("INFO: Shader Scout starting up (config=%s)", *configPath)
 
+	// Test-message mode: verify the Discord setup (bot token + user ID) without
+	// contacting Bungie at all. This is useful for debugging notification
+	// delivery (e.g. a 401 Unauthorized from an invalid bot token).
+	if *testMessage {
+		notifier, err := discord.NewNotifier(cfg.Discord.Token, cfg.Discord.UserID)
+		if err != nil {
+			log.Printf("ERROR: failed to create Discord notifier: %v", err)
+			os.Exit(4)
+		}
+		defer notifier.Close()
+
+		log.Println("INFO: Sending Discord test message...")
+		if err := notifier.SendTestMessage(); err != nil {
+			log.Printf("ERROR: failed to send Discord test message: %v", err)
+			os.Exit(4)
+		}
+		log.Println("INFO: Discord test message sent successfully.")
+		os.Exit(0)
+	}
+
 	// OAuth flow: auto-auth when tokens are missing or expired.
 	client := bungie.NewClient(cfg.Bungie.APIKey, nil)
 	client.SetOAuthCredentials(cfg.Bungie.ClientID, cfg.Bungie.ClientSecret)
@@ -66,11 +87,13 @@ func main() {
 	} else {
 		// Tokens exist — check expiry and refresh if needed.
 		client.SetOAuthTokens(cfg.Bungie.OAuthAccessToken, cfg.Bungie.OAuthRefreshToken)
-		if err := bungie.EnsureValidToken(client, cfg.Bungie.OAuthTokenExpiresAt); err != nil {
+		newExpiry, err := bungie.EnsureValidToken(client, cfg.Bungie.OAuthTokenExpiresAt)
+		if err != nil {
 			log.Printf("ERROR: token refresh failed: %v", err)
 			os.Exit(2)
 		}
-		// Save refreshed tokens.
+		// Save refreshed tokens and new expiry.
+		cfg.Bungie.OAuthTokenExpiresAt = newExpiry
 		cfg.Bungie.OAuthAccessToken = client.OAuthAccessToken()
 		cfg.Bungie.OAuthRefreshToken = client.OAuthRefreshToken()
 		if err := config.Save(*configPath, cfg); err != nil {
@@ -98,10 +121,17 @@ func main() {
 
 	// If alerts found, send Discord notification.
 	if len(alerts) > 0 {
-		log.Printf("INFO: Found %d shader alert(s), sending notification...", len(alerts))
+		log.Printf("INFO: Found %d shader alert(s):", len(alerts))
+		for _, alert := range alerts {
+			log.Printf("  - %s at %s", alert.Name, alert.VendorName)
+		}
+		log.Println("INFO: Sending Discord notification...")
 		if err := notifier.Send(alerts); err != nil {
+			// Notification delivery failure is not fatal: the scout check itself
+			// succeeded. Log the error so the user knows delivery failed, but
+			// still exit cleanly.
 			log.Printf("ERROR: failed to send Discord notification: %v", err)
-			os.Exit(4)
+			os.Exit(0)
 		}
 		log.Println("INFO: Notification sent successfully.")
 	} else {

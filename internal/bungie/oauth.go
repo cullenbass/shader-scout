@@ -296,19 +296,21 @@ func isTokenExpired(expiresAt int64, bufferSeconds int) bool {
 
 // EnsureValidToken checks if the token is expired (with a 5-minute buffer)
 // and refreshes it if necessary. It updates the client's access token and
-// refresh token from the response.
-func EnsureValidToken(c *Client, expiresAt int64) error {
+// refresh token from the response, and returns the new expiry timestamp
+// (unix seconds) so the caller can persist it.
+func EnsureValidToken(c *Client, expiresAt int64) (int64, error) {
 	if !isTokenExpired(expiresAt, 300) {
-		return nil
+		return expiresAt, nil
 	}
 
 	tokenResp, err := refreshToken(c)
 	if err != nil {
-		return fmt.Errorf("refresh token: %w", err)
+		return expiresAt, fmt.Errorf("refresh token: %w", err)
 	}
 
 	c.SetOAuthTokens(tokenResp.AccessToken, tokenResp.RefreshToken)
-	return nil
+	newExpiry := time.Now().Unix() + int64(tokenResp.ExpiresIn)
+	return newExpiry, nil
 }
 
 // Authorize runs the full OAuth authorization flow: generates a CSRF state,

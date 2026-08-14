@@ -51,7 +51,7 @@ func WriteTemplate(path string) error {
 			GlobalName: "Player#1234",
 		},
 		Vendors: VendorsConfig{
-			Hashes: []uint{2796748885},
+			Hashes: []uint{350061650}, // Ada-1 (shader vendor)
 		},
 	}
 	return Save(path, cfg)

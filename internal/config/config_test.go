@@ -27,7 +27,7 @@ func TestWriteTemplate(t *testing.T) {
 		"your-discord-bot-token",
 		"123456789012345678",
 		"Player#1234",
-		"2796748885",
+		"350061650", // Ada-1 (shader vendor)
 	}
 
 	for _, field := range expectedFields {
