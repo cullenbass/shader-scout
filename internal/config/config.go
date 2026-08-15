@@ -19,7 +19,7 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, ErrConfigNotFound
-			}
+		}
 		return nil, err
 	}
 
@@ -51,7 +51,7 @@ func WriteTemplate(path string) error {
 			GlobalName: "Player#1234",
 		},
 		Vendors: VendorsConfig{
-			Hashes: []uint{350061650, 3361454721, 2041776156}
+			Hashes: []uint{350061650, 3361454721, 2041776156},
 		},
 	}
 	return Save(path, cfg)
@@ -70,10 +70,10 @@ func Save(path string, cfg *Config) error {
 
 // Config holds the full TOML configuration for the application.
 type Config struct {
-	Bungie   BungieConfig   `toml:"bungie"`
-	Discord  DiscordConfig  `toml:"discord"`
-	Destiny  DestinyConfig  `toml:"destiny"`
-	Vendors  VendorsConfig  `toml:"vendors"`
+	Bungie  BungieConfig  `toml:"bungie"`
+	Discord DiscordConfig `toml:"discord"`
+	Destiny DestinyConfig `toml:"destiny"`
+	Vendors VendorsConfig `toml:"vendors"`
 }
 
 // DefaultCallbackPort is the default port for the OAuth callback server.
@@ -87,16 +87,16 @@ const DefaultCallbackKey = "callback-server-key.pem"
 
 // BungieConfig holds credentials for the Bungie API.
 type BungieConfig struct {
-	APIKey             string `toml:"api_key"`
-	ClientID           uint   `toml:"client_id"`
-	ClientSecret       string `toml:"client_secret"`
-	OAuthAccessToken   string `toml:"oauth_access_token"`
-	OAuthRefreshToken  string `toml:"oauth_refresh_token"`
-	OAuthTokenExpiresAt int64 `toml:"oauth_token_expires_at"`
-	MembershipID       uint64 `toml:"membership_id"`
-	CallbackPort       int    `toml:"callback_port"`
-	CallbackCert       string `toml:"callback_cert"`
-	CallbackKey        string `toml:"callback_key"`
+	APIKey              string `toml:"api_key"`
+	ClientID            uint   `toml:"client_id"`
+	ClientSecret        string `toml:"client_secret"`
+	OAuthAccessToken    string `toml:"oauth_access_token"`
+	OAuthRefreshToken   string `toml:"oauth_refresh_token"`
+	OAuthTokenExpiresAt int64  `toml:"oauth_token_expires_at"`
+	MembershipID        uint64 `toml:"membership_id"`
+	CallbackPort        int    `toml:"callback_port"`
+	CallbackCert        string `toml:"callback_cert"`
+	CallbackKey         string `toml:"callback_key"`
 }
 
 // DiscordConfig holds credentials for the Discord bot.
