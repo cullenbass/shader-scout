@@ -51,7 +51,7 @@ func WriteTemplate(path string) error {
 			GlobalName: "Player#1234",
 		},
 		Vendors: VendorsConfig{
-			Hashes: []uint{350061650, 3361454721, 2041776156},
+			Hashes: []uint{350061650, 2041776156},
 		},
 	}
 	return Save(path, cfg)
