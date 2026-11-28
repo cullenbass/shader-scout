@@ -1,9 +1,11 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -53,6 +55,9 @@ func WriteTemplate(path string) error {
 		Vendors: VendorsConfig{
 			Hashes: []uint{350061650, 2041776156},
 		},
+		Shaders: ShadersConfig{
+			Ignore: []IgnoredShader{},
+		},
 	}
 	return Save(path, cfg)
 }
@@ -74,6 +79,7 @@ type Config struct {
 	Discord DiscordConfig `toml:"discord"`
 	Destiny DestinyConfig `toml:"destiny"`
 	Vendors VendorsConfig `toml:"vendors"`
+	Shaders ShadersConfig `toml:"shaders"`
 }
 
 // DefaultCallbackPort is the default port for the OAuth callback server.
@@ -113,6 +119,65 @@ type DestinyConfig struct {
 // VendorsConfig holds the list of vendor hashes to monitor.
 type VendorsConfig struct {
 	Hashes []uint `toml:"hashes"`
+}
+
+// ShadersConfig holds shader alert preferences.
+type ShadersConfig struct {
+	// Ignore lists shaders the user has muted: they are still logged as seen,
+	// but never included in a Discord notification. Populate it with the
+	// --ignore flag, or edit it by hand to un-mute a shader (delete its entry).
+	Ignore []IgnoredShader `toml:"ignore"`
+}
+
+// IgnoredShader is one entry of the ignore list. ItemHash is the identity used
+// for matching; Name is stored purely so the config stays readable by humans.
+type IgnoredShader struct {
+	ItemHash uint32 `toml:"item_hash"`
+	Name     string `toml:"name"`
+}
+
+// IgnoredHashSet returns the set of item hashes the user has muted. Entries
+// without a hash (hand-written placeholders) are skipped.
+func (c *Config) IgnoredHashSet() map[uint32]bool {
+	set := make(map[uint32]bool, len(c.Shaders.Ignore))
+	for _, entry := range c.Shaders.Ignore {
+		if entry.ItemHash == 0 {
+			continue
+		}
+		set[entry.ItemHash] = true
+	}
+	return set
+}
+
+// AddIgnored appends the given entries to the ignore list, skipping any whose
+// item hash is already present or is zero, and keeps the list sorted by name so
+// config diffs stay stable. It returns only the entries that were newly added.
+// The caller is responsible for persisting the config with Save.
+func (c *Config) AddIgnored(entries []IgnoredShader) []IgnoredShader {
+	existing := c.IgnoredHashSet()
+	var added []IgnoredShader
+
+	for _, entry := range entries {
+		if entry.ItemHash == 0 || existing[entry.ItemHash] {
+			continue
+		}
+		existing[entry.ItemHash] = true
+		added = append(added, entry)
+	}
+
+	if len(added) == 0 {
+		return nil
+	}
+
+	c.Shaders.Ignore = append(c.Shaders.Ignore, added...)
+	slices.SortFunc(c.Shaders.Ignore, func(a, b IgnoredShader) int {
+		if byName := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); byName != 0 {
+			return byName
+		}
+		return cmp.Compare(a.ItemHash, b.ItemHash)
+	})
+
+	return added
 }
 
 // EffectiveCallbackPort returns the configured callback port, defaulting to DefaultCallbackPort.
